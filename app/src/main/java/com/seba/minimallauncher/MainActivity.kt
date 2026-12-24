@@ -233,6 +233,7 @@ class MainActivity : ComponentActivity() {
                     onOpenClock = { openClock() },
                     onOpenCalendar = { openCalendar() },
                     onExpandNotifications = { expandNotificationsPanel() },
+                    onExpandControlCenter = { expandControlCenter() },
                     onToggleAutoLaunch = { enabled ->
                         updateConfig(config.copy(autoLaunchSingleMatch = enabled))
                     },
@@ -290,6 +291,15 @@ class MainActivity : ComponentActivity() {
             val clazz = Class.forName("android.app.StatusBarManager")
             clazz.getMethod("expandNotificationsPanel").invoke(statusBarService)
         }
+    }
+
+    private fun expandControlCenter() {
+        val ok = runCatching {
+            val statusBarService = getSystemService("statusbar")
+            val clazz = Class.forName("android.app.StatusBarManager")
+            clazz.getMethod("expandSettingsPanel").invoke(statusBarService)
+        }.isSuccess
+        if (!ok) expandNotificationsPanel()
     }
 
     private fun updateClock() {

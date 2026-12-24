@@ -85,8 +85,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -138,6 +140,7 @@ fun LauncherScreen(
     onOpenClock: () -> Unit,
     onOpenCalendar: () -> Unit,
     onExpandNotifications: () -> Unit,
+    onExpandControlCenter: () -> Unit,
     onToggleAutoLaunch: (Boolean) -> Unit,
     onDockMaxItemsChange: (Int) -> Unit,
     onFolderColumnsChange: (Int) -> Unit
@@ -199,6 +202,9 @@ fun LauncherScreen(
         config.folders.firstOrNull { it.id == openFolderId }
     }
 
+    var screenWidthPx by remember { mutableStateOf(1080) }
+    var lastTouchX by remember { mutableStateOf(0f) }
+
     val homeSwipeConnection = remember(isSearchOpen, openFolderId) {
         object : NestedScrollConnection {
             var overScrollY = 0f
@@ -218,7 +224,11 @@ fun LauncherScreen(
                             overScrollY > 90f -> {
                                 fired = true
                                 overScrollY = 0f
-                                onExpandNotifications()
+                                if (lastTouchX >= screenWidthPx * 0.5f) {
+                                    onExpandControlCenter()
+                                } else {
+                                    onExpandNotifications()
+                                }
                             }
                             overScrollY < -90f -> {
                                 fired = true
@@ -252,6 +262,16 @@ fun LauncherScreen(
             .background(OledBlack)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .onSizeChanged { screenWidthPx = it.width }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = event.changes.firstOrNull { it.pressed }
+                        if (down != null) lastTouchX = down.position.x
+                    }
+                }
+            }
             .nestedScroll(homeSwipeConnection)
     ) {
         if (wallpaperBitmap != null) {
