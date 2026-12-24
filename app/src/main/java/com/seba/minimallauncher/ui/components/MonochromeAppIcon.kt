@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -19,6 +20,22 @@ private val MonochromeFilter = ColorFilter.colorMatrix(
     ColorMatrix().apply { setToSaturation(0f) }
 )
 
+private object IconBitmapCache {
+    private val cache = HashMap<Int, ImageBitmap>()
+
+    fun get(drawable: Drawable, px: Int = 72): ImageBitmap {
+        val key = System.identityHashCode(drawable)
+        cache[key]?.let { return it }
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, px, px)
+        drawable.draw(canvas)
+        val img = bmp.asImageBitmap()
+        cache[key] = img
+        return img
+    }
+}
+
 @Composable
 fun MonochromeAppIcon(
     drawable: Drawable?,
@@ -27,21 +44,13 @@ fun MonochromeAppIcon(
     modifier: Modifier = Modifier
 ) {
     if (drawable == null) return
-    val bitmap = remember(drawable) { drawable.toSquareBitmap(96) }
+    val imageBitmap = remember(drawable) { IconBitmapCache.get(drawable, 72) }
     Image(
-        bitmap = bitmap.asImageBitmap(),
+        bitmap = imageBitmap,
         contentDescription = contentDescription,
         contentScale = ContentScale.Fit,
         colorFilter = MonochromeFilter,
         alpha = 0.86f,
         modifier = modifier.size(size)
     )
-}
-
-private fun Drawable.toSquareBitmap(px: Int): Bitmap {
-    val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bmp)
-    setBounds(0, 0, px, px)
-    draw(canvas)
-    return bmp
 }
