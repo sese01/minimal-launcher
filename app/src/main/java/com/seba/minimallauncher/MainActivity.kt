@@ -4,10 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -34,6 +36,19 @@ class MainActivity : ComponentActivity() {
     private var timeText by mutableStateOf("")
     private var dateText by mutableStateOf("")
     private var isSearchOpen by mutableStateOf(false)
+    private var wallpaperBitmap by mutableStateOf<Bitmap?>(null)
+
+    private val pickWallpaperLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val bmp = configRepo.saveWallpaper(uri)
+            if (bmp != null) {
+                wallpaperBitmap = bmp
+                updateConfig(config.copy(hasCustomWallpaper = true))
+            }
+        }
+    }
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -58,6 +73,9 @@ class MainActivity : ComponentActivity() {
         appRepo = AppRepository(this)
         configRepo = ConfigRepository(this)
         config = configRepo.load()
+        if (config.hasCustomWallpaper) {
+            wallpaperBitmap = configRepo.loadWallpaper()
+        }
         updateClock()
         reloadAppsAndSyncConfig()
 
@@ -158,8 +176,19 @@ class MainActivity : ComponentActivity() {
                         updateConfig(config.copy(folders = updated))
                     },
                     onResetConfig = {
+                        wallpaperBitmap = null
                         config = configRepo.reset()
                         reloadAppsAndSyncConfig()
+                    },
+                    wallpaperBitmap = wallpaperBitmap,
+                    onPickWallpaper = { pickWallpaperLauncher.launch("image/*") },
+                    onClearWallpaper = {
+                        configRepo.clearWallpaper()
+                        wallpaperBitmap = null
+                        updateConfig(config.copy(hasCustomWallpaper = false))
+                    },
+                    onWallpaperDarknessChange = { value ->
+                        updateConfig(config.copy(wallpaperDarkness = value.coerceIn(0.55f, 0.94f)))
                     }
                 )
             }

@@ -1,14 +1,19 @@
 package com.seba.minimallauncher.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import com.seba.minimallauncher.model.FolderConfig
 import com.seba.minimallauncher.model.LauncherConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 
-class ConfigRepository(context: Context) {
+class ConfigRepository(private val context: Context) {
     private val configFile = File(context.filesDir, "launcher_config.json")
+    private val wallpaperFile = File(context.filesDir, "custom_wallpaper.jpg")
 
     fun load(): LauncherConfig {
         if (!configFile.exists()) {
@@ -44,8 +49,10 @@ class ConfigRepository(context: Context) {
                     }
                 }
             }
+            val hasWallpaper = json.optBoolean("hasCustomWallpaper", false)
+            val darkness = json.optDouble("wallpaperDarkness", 0.78).toFloat().coerceIn(0.55f, 0.94f)
             if (folders.isEmpty()) DefaultConfig.create()
-            else LauncherConfig(showIcons, favorites, hidden, folders, launchCounts)
+            else LauncherConfig(showIcons, favorites, hidden, folders, launchCounts, hasWallpaper, darkness)
         }.getOrElse {
             DefaultConfig.create()
         }
@@ -70,14 +77,50 @@ class ConfigRepository(context: Context) {
                     if (count > 0) put(pkg, count)
                 }
             })
+            put("hasCustomWallpaper", config.hasCustomWallpaper)
+            put("wallpaperDarkness", config.wallpaperDarkness.toDouble())
         }
         configFile.writeText(json.toString(2))
     }
 
     fun reset(): LauncherConfig {
+        clearWallpaper()
         val default = DefaultConfig.create()
         save(default)
         return default
+    }
+
+    fun saveWallpaper(uri: Uri): Bitmap? {
+        return runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)
+            } ?: return null
+            val maxDim = 1600
+            val scale = if (raw.width > maxDim || raw.height > maxDim) {
+                minOf(maxDim.toFloat() / raw.width, maxDim.toFloat() / raw.height)
+            } else 1f
+            val resized = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    raw,
+                    (raw.width * scale).toInt().coerceAtLeast(1),
+                    (raw.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else raw
+            FileOutputStream(wallpaperFile).use { out ->
+                resized.compress(Bitmap.CompressFormat.JPEG, 88, out)
+            }
+            resized
+        }.getOrNull()
+    }
+
+    fun loadWallpaper(): Bitmap? {
+        if (!wallpaperFile.exists()) return null
+        return runCatching { BitmapFactory.decodeFile(wallpaperFile.absolutePath) }.getOrNull()
+    }
+
+    fun clearWallpaper() {
+        if (wallpaperFile.exists()) wallpaperFile.delete()
     }
 
     private fun JSONArray?.toStringList(): List<String> {

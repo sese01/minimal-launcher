@@ -1,7 +1,9 @@
 package com.seba.minimallauncher.ui
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -59,6 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,9 +76,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -116,7 +123,11 @@ fun LauncherScreen(
     onRenameFolder: (String, String) -> Unit,
     onMoveFolder: (String, Int) -> Unit,
     onDeleteFolder: (String) -> Unit,
-    onResetConfig: () -> Unit
+    onResetConfig: () -> Unit,
+    wallpaperBitmap: Bitmap?,
+    onPickWallpaper: () -> Unit,
+    onClearWallpaper: () -> Unit,
+    onWallpaperDarknessChange: (Float) -> Unit
 ) {
     var openFolderId by remember { mutableStateOf<String?>(null) }
     var selectedApp by remember { mutableStateOf<AppEntry?>(null) }
@@ -134,11 +145,6 @@ fun LauncherScreen(
     }
 
     val hiddenSet = remember(config.hiddenPackages) { config.hiddenPackages.toSet() }
-    val favoriteApps = remember(config.favorites, apps, hiddenSet) {
-        config.favorites
-            .filter { it !in hiddenSet }
-            .mapNotNull { apps[it] }
-    }
     val mostUsedApps = remember(config.launchCounts, config.favorites, apps, hiddenSet) {
         val ranked = config.launchCounts.entries
             .filter { it.value > 0 && it.key !in hiddenSet && apps.containsKey(it.key) }
@@ -188,6 +194,23 @@ fun LauncherScreen(
                 )
             }
     ) {
+        if (wallpaperBitmap != null) {
+            Image(
+                bitmap = wallpaperBitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                colorFilter = remember {
+                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(OledBlack.copy(alpha = config.wallpaperDarkness.coerceIn(0.55f, 0.94f)))
+            )
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -195,11 +218,11 @@ fun LauncherScreen(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             item {
-                Spacer(modifier = Modifier.height(34.dp))
+                Spacer(modifier = Modifier.height(38.dp))
                 Text(
                     text = timeText,
                     color = TextPrimary,
-                    fontSize = 54.sp,
+                    fontSize = 56.sp,
                     fontWeight = FontWeight.ExtraLight,
                     letterSpacing = (-1.5).sp,
                     modifier = Modifier.padding(horizontal = 4.dp)
@@ -209,22 +232,8 @@ fun LauncherScreen(
                     color = TextSecondary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Normal,
-                    modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 26.dp)
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 24.dp)
                 )
-            }
-
-            items(favoriteApps, key = { "fav_${it.packageName}" }) { app ->
-                AppRow(
-                    app = app,
-                    showIcon = config.showMonochromeIcons,
-                    fontSize = 20.sp,
-                    onClick = { onLaunchApp(app.packageName) },
-                    onLongClick = { selectedApp = app }
-                )
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(18.dp))
                 HorizontalDivider(
                     color = BorderHairline,
                     thickness = 0.75.dp,
@@ -278,7 +287,7 @@ fun LauncherScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(OledBlack.copy(alpha = 0.94f))
+                .background(OledBlack.copy(alpha = if (wallpaperBitmap != null) 0.72f else 0.94f))
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -523,6 +532,37 @@ fun LauncherScreen(
                             checked = config.showMonochromeIcons,
                             onCheckedChange = onToggleMonochromeIcons
                         )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = BorderHairline)
+                    Text(
+                        "FONDO DE PANTALLA",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
+                    )
+                    TextButton(onClick = onPickWallpaper) {
+                        Text("Elegir fondo (escala de grises oscura)", color = TextPrimary)
+                    }
+                    if (wallpaperBitmap != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Oscuridad hacia negro OLED", color = TextSecondary, fontSize = 13.sp)
+                            Text("${(config.wallpaperDarkness * 100).toInt()}%", color = TextPrimary, fontSize = 13.sp)
+                        }
+                        Slider(
+                            value = config.wallpaperDarkness,
+                            onValueChange = onWallpaperDarknessChange,
+                            valueRange = 0.55f..0.94f
+                        )
+                        TextButton(onClick = onClearWallpaper) {
+                            Text("Quitar fondo (negro puro OLED)", color = TextSecondary)
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(color = BorderHairline)

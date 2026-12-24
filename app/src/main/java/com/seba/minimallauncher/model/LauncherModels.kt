@@ -19,5 +19,7 @@ data class LauncherConfig(
     val favorites: List<String> = emptyList(),
     val hiddenPackages: List<String> = emptyList(),
     val folders: List<FolderConfig> = emptyList(),
-    val launchCounts: Map<String, Int> = emptyMap()
+    val launchCounts: Map<String, Int> = emptyMap(),
+    val hasCustomWallpaper: Boolean = false,
+    val wallpaperDarkness: Float = 0.78f
 )
