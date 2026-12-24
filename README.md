@@ -1,32 +1,26 @@
 # MinimalLauncher
 
+> [!IMPORTANT]
+> **Compatibilidad / Dispositivo de prueba**: Todas las pruebas de esta aplicación se realizaron **únicamente en un Xiaomi 17T Pro (`2602EPTC0G`, HyperOS 4 / Android 17)**. El comportamiento en otros modelos de teléfono o versiones/capas de Android puede variar.
+
 Launcher minimalista y ultraligero para Android (Kotlin + Jetpack Compose), optimizado para pantallas OLED (`#000000`) y bajo consumo de batería.
 
-## Características
+## Características (`v1.6.2`)
 
-- **Fondo negro puro OLED `#000000`** y **sin permiso `INTERNET`** (cero telemetría y cero servicios persistentes en segundo plano).
-- **Estilo Niagara por defecto** (texto + ícono monocromático sutil) con **switch en Ajustes** para cambiar a **Solo texto** en cualquier momento.
-- **Carpetas pre-organizadas** persistidas en JSON local (`launcher_config.json`), editables directamente desde la app (crear, renombrar, reordenar, eliminar, mover apps, fijar favoritos y ocultar).
-- **Búsqueda instantánea** deslizando hacia arriba o tocando la barra inferior (incluye apps ocultas con etiqueta `Oculta`).
-- **Actualización dinámica en vivo** mediante `BroadcastReceiver` para `ACTION_PACKAGE_ADDED`, `ACTION_PACKAGE_REMOVED` y `ACTION_PACKAGE_REPLACED` (cualquier app nueva instalada desde Play Store aparece automáticamente en *Sistema y Utilidades*).
-- **Convivencia segura**: no modifica ni deshabilita el launcher original del sistema (`com.miui.home`).
-
-## Estructura del proyecto
-
-```text
-app/src/main/java/com/seba/minimallauncher/
-├── MainActivity.kt              # Activity principal, reloj y receivers dinámicos
-├── model/LauncherModels.kt      # Modelos AppEntry, FolderConfig, LauncherConfig
-├── data/
-│   ├── DefaultConfig.kt         # Mapeo inicial de favoritos, carpetas y ocultas
-│   ├── ConfigRepository.kt      # Persistencia en launcher_config.json
-│   └── AppRepository.kt         # Consulta y lanzamiento de apps vía PackageManager
-└── ui/
-    ├── LauncherScreen.kt        # UI principal, carpetas, búsqueda y ajustes
-    ├── components/
-    │   └── MonochromeAppIcon.kt # Íconos monocromáticos con ColorMatrix
-    └── theme/Theme.kt           # Paleta OLED oscura
-```
+- **Fondo negro puro OLED `#000000`** y **sin permiso `INTERNET`** (cero telemetría, cero anuncios y cero servicios en segundo plano).
+- **Cajones de aplicaciones** en cuadrícula configurable de **2 o 3 columnas**, con overlay flotante animado a 120 Hz.
+- **Barra inferior de apps más usadas** configurable (**5, 6 u 8 apps**) con opción de fijar apps al inicio y conteo local en `launcher_config.json`.
+- **Estilo Niagara por defecto** (texto + ícono monocromático sutil cacheado en memoria) con **switch en Ajustes** para cambiar a **Solo texto**.
+- **Fondo de pantalla personalizado** siempre renderizado en **escala de grises oscura hacia negro OLED** (oscuridad ajustable 55%–94%).
+- **Gestos en el Home**:
+  - Deslizar abajo (izquierda) → **Notificaciones**.
+  - Deslizar abajo (derecha) → **Panel de control / Wi-Fi**.
+  - Deslizar arriba → **Buscador instantáneo** (sin tildes + **mini calculadora integrada** + auto-abrir si queda 1 resultado).
+  - Deslizar izquierda / derecha → atajos configurables (por defecto **Cámara** y **WhatsApp**).
+  - Tocar hora → **Reloj** · Doble toque en hora → **Bloquear pantalla** (requiere `MinimalGestures`) · Tocar fecha → **Google Calendar**.
+- **Línea de estado minimalista**: fecha, `% de batería` y `Hz` reales del panel.
+- **Exportar / Importar configuración JSON** y actualización automática al instalar/desinstalar apps (`ACTION_PACKAGE_ADDED` / `ACTION_PACKAGE_REMOVED`).
+- **Orientación vertical fija (`portrait`)** y **convivencia segura** con el launcher original (`com.miui.home`).
 
 ## Compilar e instalar por ADB
 
@@ -34,9 +28,9 @@ app/src/main/java/com/seba/minimallauncher/
 # Compilar APK debug
 gradle assembleDebug
 
-# Instalar en el dispositivo (reemplazar IP:PUERTO)
-adb connect 192.168.40.72:35043
-adb -s 192.168.40.72:35043 install -r app/build/outputs/apk/debug/app-debug.apk
+# Instalar en tu dispositivo (reemplazar IP:PUERTO)
+adb connect <DEVICE_IP>:<PORT>
+adb -s <DEVICE_IP>:<PORT> install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Para activarlo en HyperOS: **Ajustes → Pantalla de inicio → Launcher predeterminado → Minimal**.
