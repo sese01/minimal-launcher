@@ -1,6 +1,5 @@
 package com.seba.minimallauncher.data
 
-import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,12 +28,7 @@ class AppRepository(private val context: Context) {
     fun launchApp(packageName: String) {
         val launchIntent = pm.getLaunchIntentForPackage(packageName) ?: return
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val options = ActivityOptions.makeCustomAnimation(
-            context,
-            android.R.anim.fade_in,
-            android.R.anim.fade_out
-        ).toBundle()
-        runCatching { context.startActivity(launchIntent, options) }
+        runCatching { context.startActivity(launchIntent) }
     }
 
     fun openAppInfo(packageName: String) {
