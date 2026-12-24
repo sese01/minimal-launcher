@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
 import android.view.Display
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -72,6 +73,37 @@ class MainActivity : ComponentActivity() {
             if (bmp != null) {
                 wallpaperBitmap = bmp
                 updateConfig(config.copy(hasCustomWallpaper = true))
+            }
+        }
+    }
+
+    private val exportConfigLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(configRepo.exportConfigJson().toByteArray(Charsets.UTF_8))
+                }
+                Toast.makeText(this, "Configuración exportada", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val importConfigLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (!text.isNullOrEmpty()) {
+                    val imported = configRepo.importConfigJson(text)
+                    if (imported != null) {
+                        config = imported
+                        reloadAppsAndSyncConfig()
+                        Toast.makeText(this, "Configuración importada", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
     }
@@ -242,7 +274,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onFolderColumnsChange = { cols ->
                         updateConfig(config.copy(folderColumns = cols.coerceIn(2, 3)))
-                    }
+                    },
+                    onLockScreen = { lockScreenViaGestures() },
+                    onExportConfig = { exportConfigLauncher.launch("minimal_launcher_backup.json") },
+                    onImportConfig = { importConfigLauncher.launch(arrayOf("application/json")) },
+                    onSwipeLeftPackageChange = { pkg -> updateConfig(config.copy(swipeLeftPackage = pkg)) },
+                    onSwipeRightPackageChange = { pkg -> updateConfig(config.copy(swipeRightPackage = pkg)) }
                 )
             }
         }
@@ -300,6 +337,13 @@ class MainActivity : ComponentActivity() {
             clazz.getMethod("expandSettingsPanel").invoke(statusBarService)
         }.isSuccess
         if (!ok) expandNotificationsPanel()
+    }
+
+    private fun lockScreenViaGestures() {
+        val intent = Intent("com.seba.minimalgestures.LOCK_SCREEN").apply {
+            setPackage("com.seba.minimalgestures")
+        }
+        sendBroadcast(intent)
     }
 
     private fun updateClock() {

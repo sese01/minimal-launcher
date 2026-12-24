@@ -24,5 +24,7 @@ data class LauncherConfig(
     val wallpaperDarkness: Float = 0.78f,
     val autoLaunchSingleMatch: Boolean = true,
     val dockMaxItems: Int = 8,
-    val folderColumns: Int = 2
+    val folderColumns: Int = 2,
+    val swipeLeftPackage: String = "com.android.camera",
+    val swipeRightPackage: String = "com.whatsapp"
 )

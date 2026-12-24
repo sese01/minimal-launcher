@@ -54,10 +54,13 @@ class ConfigRepository(private val context: Context) {
             val autoLaunch = json.optBoolean("autoLaunchSingleMatch", true)
             val dockMax = json.optInt("dockMaxItems", 8).coerceIn(5, 8)
             val folderCols = json.optInt("folderColumns", 2).coerceIn(2, 3)
+            val swipeLeft = json.optString("swipeLeftPackage", "com.android.camera")
+            val swipeRight = json.optString("swipeRightPackage", "com.whatsapp")
             if (folders.isEmpty()) DefaultConfig.create()
             else LauncherConfig(
                 showIcons, favorites, hidden, folders, launchCounts,
-                hasWallpaper, darkness, autoLaunch, dockMax, folderCols
+                hasWallpaper, darkness, autoLaunch, dockMax, folderCols,
+                swipeLeft, swipeRight
             )
         }.getOrElse {
             DefaultConfig.create()
@@ -88,6 +91,8 @@ class ConfigRepository(private val context: Context) {
             put("autoLaunchSingleMatch", config.autoLaunchSingleMatch)
             put("dockMaxItems", config.dockMaxItems)
             put("folderColumns", config.folderColumns)
+            put("swipeLeftPackage", config.swipeLeftPackage)
+            put("swipeRightPackage", config.swipeRightPackage)
         }
         configFile.writeText(json.toString(2))
     }
@@ -126,6 +131,21 @@ class ConfigRepository(private val context: Context) {
     fun loadWallpaper(): Bitmap? {
         if (!wallpaperFile.exists()) return null
         return runCatching { BitmapFactory.decodeFile(wallpaperFile.absolutePath) }.getOrNull()
+    }
+
+    fun exportConfigJson(): String {
+        if (!configFile.exists()) save(DefaultConfig.create())
+        return configFile.readText()
+    }
+
+    fun importConfigJson(jsonText: String): LauncherConfig? {
+        return runCatching {
+            val json = JSONObject(jsonText)
+            val foldersArray = json.optJSONArray("folders") ?: return null
+            if (foldersArray.length() == 0) return null
+            configFile.writeText(jsonText)
+            load()
+        }.getOrNull()
     }
 
     fun clearWallpaper() {

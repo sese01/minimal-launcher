@@ -89,6 +89,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -99,6 +101,9 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seba.minimallauncher.data.DefaultConfig
+import com.seba.minimallauncher.util.MathEvaluator
+import com.seba.minimallauncher.util.normalizeSearch
+import kotlin.math.abs
 import com.seba.minimallauncher.model.AppEntry
 import com.seba.minimallauncher.model.FolderConfig
 import com.seba.minimallauncher.model.LauncherConfig
@@ -143,7 +148,12 @@ fun LauncherScreen(
     onExpandControlCenter: () -> Unit,
     onToggleAutoLaunch: (Boolean) -> Unit,
     onDockMaxItemsChange: (Int) -> Unit,
-    onFolderColumnsChange: (Int) -> Unit
+    onFolderColumnsChange: (Int) -> Unit,
+    onLockScreen: () -> Unit,
+    onExportConfig: () -> Unit,
+    onImportConfig: () -> Unit,
+    onSwipeLeftPackageChange: (String) -> Unit,
+    onSwipeRightPackageChange: (String) -> Unit
 ) {
     var openFolderId by remember { mutableStateOf<String?>(null) }
     var selectedApp by remember { mutableStateOf<AppEntry?>(null) }
@@ -152,6 +162,7 @@ fun LauncherScreen(
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var folderToRename by remember { mutableStateOf<FolderConfig?>(null) }
     var searchQuery by remember { mutableStateOf("") }
+    var swipePickerTarget by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = true) {
         when {
@@ -263,12 +274,35 @@ fun LauncherScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .onSizeChanged { screenWidthPx = it.width }
-            .pointerInput(Unit) {
+            .pointerInput(isSearchOpen, openFolderId, config.swipeLeftPackage, config.swipeRightPackage) {
+                var downX = 0f
+                var downY = 0f
+                var moved = false
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val down = event.changes.firstOrNull { it.pressed }
-                        if (down != null) lastTouchX = down.position.x
+                        val change = event.changes.firstOrNull() ?: continue
+                        if (change.pressed) {
+                            if (!moved) {
+                                downX = change.position.x
+                                downY = change.position.y
+                                moved = true
+                            }
+                            lastTouchX = change.position.x
+                        } else if (moved) {
+                            moved = false
+                            if (!isSearchOpen && openFolderId == null && !isSettingsOpen) {
+                                val dx = change.position.x - downX
+                                val dy = change.position.y - downY
+                                if (abs(dx) > 160f && abs(dx) > abs(dy) * 1.6f) {
+                                    if (dx < 0 && config.swipeLeftPackage.isNotEmpty()) {
+                                        onLaunchApp(config.swipeLeftPackage)
+                                    } else if (dx > 0 && config.swipeRightPackage.isNotEmpty()) {
+                                        onLaunchApp(config.swipeRightPackage)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -307,7 +341,10 @@ fun LauncherScreen(
                     letterSpacing = (-1.5).sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { onOpenClock() }
+                        .combinedClickable(
+                            onClick = { onOpenClock() },
+                            onDoubleClick = { onLockScreen() }
+                        )
                         .padding(horizontal = 4.dp)
                 )
                 Text(
@@ -684,6 +721,36 @@ fun LauncherScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(color = BorderHairline)
                     Text(
+                        "GESTOS LATERALES (HOME)",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
+                    )
+                    TextButton(onClick = { swipePickerTarget = "left" }) {
+                        val lbl = apps[config.swipeLeftPackage]?.label ?: "Cámara"
+                        Text("Deslizar izquierda → $lbl", color = TextPrimary)
+                    }
+                    TextButton(onClick = { swipePickerTarget = "right" }) {
+                        val lbl = apps[config.swipeRightPackage]?.label ?: "WhatsApp"
+                        Text("Deslizar derecha → $lbl", color = TextPrimary)
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = BorderHairline)
+                    Text(
+                        "RESPALDO JSON",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onExportConfig) { Text("Exportar", color = TextPrimary) }
+                        TextButton(onClick = onImportConfig) { Text("Importar", color = TextPrimary) }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = BorderHairline)
+                    Text(
                         "FONDO DE PANTALLA",
                         color = TextMuted,
                         fontSize = 11.sp,
@@ -831,6 +898,45 @@ fun LauncherScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showNewFolderDialog = false }) { Text("Cancelar", color = TextSecondary) }
+            }
+        )
+    }
+
+    swipePickerTarget?.let { side ->
+        val sortedApps = remember(apps) { apps.values.sortedBy { it.label.normalizeSearch() } }
+        AlertDialog(
+            onDismissRequest = { swipePickerTarget = null },
+            containerColor = SurfaceElevated,
+            title = {
+                Text(
+                    if (side == "left") "App al deslizar izquierda" else "App al deslizar derecha",
+                    color = TextPrimary,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                    items(sortedApps, key = { "sw_${it.packageName}" }) { app ->
+                        Text(
+                            text = app.label,
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (side == "left") onSwipeLeftPackageChange(app.packageName)
+                                    else onSwipeRightPackageChange(app.packageName)
+                                    swipePickerTarget = null
+                                }
+                                .padding(vertical = 10.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { swipePickerTarget = null }) {
+                    Text("Cancelar", color = TextSecondary)
+                }
             }
         )
     }
@@ -1334,18 +1440,21 @@ private fun SearchOverlay(
     autoLaunchSingleMatch: Boolean
 ) {
     val focusRequester = remember { FocusRequester() }
+    val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
+    val mathResult = remember(query) { MathEvaluator.evaluate(query) }
+
     val filtered = remember(query, apps) {
-        val q = query.trim().lowercase()
+        val q = query.normalizeSearch()
         if (q.isEmpty()) apps
         else apps.filter {
-            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+            it.label.normalizeSearch().contains(q) || it.packageName.lowercase().contains(q)
         }
     }
 
-    LaunchedEffect(query, filtered.size, autoLaunchSingleMatch) {
-        if (autoLaunchSingleMatch && query.trim().length >= 2 && filtered.size == 1) {
+    LaunchedEffect(query, filtered.size, autoLaunchSingleMatch, mathResult) {
+        if (mathResult == null && autoLaunchSingleMatch && query.trim().length >= 2 && filtered.size == 1) {
             onLaunchApp(filtered.first().packageName)
         }
     }
@@ -1391,6 +1500,26 @@ private fun SearchOverlay(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+
+        if (mathResult != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(SurfaceElevated)
+                    .border(0.75.dp, BorderHairline, RoundedCornerShape(14.dp))
+                    .clickable {
+                        clipboard.setText(AnnotatedString(mathResult))
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("= $mathResult", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                Text("Toca para copiar", color = TextMuted, fontSize = 12.sp)
+            }
+        }
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(filtered, key = { "srch_${it.packageName}" }) { app ->
