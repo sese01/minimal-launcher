@@ -145,10 +145,12 @@ fun LauncherScreen(
     var folderToRename by remember { mutableStateOf<FolderConfig?>(null) }
     var searchQuery by remember { mutableStateOf("") }
 
-    BackHandler(enabled = isSearchOpen || openFolderId != null) {
+    BackHandler(enabled = true) {
         when {
             isSearchOpen -> onSearchOpenChange(false)
             openFolderId != null -> openFolderId = null
+            isSettingsOpen -> isSettingsOpen = false
+            else -> Unit // Consume Back on Home so Android never finishes/restarts the launcher
         }
     }
 
