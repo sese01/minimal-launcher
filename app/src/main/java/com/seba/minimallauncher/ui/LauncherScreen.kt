@@ -1,0 +1,731 @@
+package com.seba.minimallauncher.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.seba.minimallauncher.data.DefaultConfig
+import com.seba.minimallauncher.model.AppEntry
+import com.seba.minimallauncher.model.FolderConfig
+import com.seba.minimallauncher.model.LauncherConfig
+import com.seba.minimallauncher.ui.components.MonochromeAppIcon
+import com.seba.minimallauncher.ui.theme.BorderHairline
+import com.seba.minimallauncher.ui.theme.OledBlack
+import com.seba.minimallauncher.ui.theme.SurfaceElevated
+import com.seba.minimallauncher.ui.theme.SurfaceHighlight
+import com.seba.minimallauncher.ui.theme.TextMuted
+import com.seba.minimallauncher.ui.theme.TextPrimary
+import com.seba.minimallauncher.ui.theme.TextSecondary
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun LauncherScreen(
+    timeText: String,
+    dateText: String,
+    apps: Map<String, AppEntry>,
+    config: LauncherConfig,
+    isSearchOpen: Boolean,
+    onSearchOpenChange: (Boolean) -> Unit,
+    onLaunchApp: (String) -> Unit,
+    onOpenAppInfo: (String) -> Unit,
+    onToggleMonochromeIcons: (Boolean) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onToggleHidden: (String) -> Unit,
+    onMoveAppToFolder: (String, String) -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onRenameFolder: (String, String) -> Unit,
+    onMoveFolder: (String, Int) -> Unit,
+    onDeleteFolder: (String) -> Unit,
+    onResetConfig: () -> Unit
+) {
+    var expandedFolderId by remember { mutableStateOf<String?>(null) }
+    var selectedApp by remember { mutableStateOf<AppEntry?>(null) }
+    var showMoveFolderDialogFor by remember { mutableStateOf<AppEntry?>(null) }
+    var isSettingsOpen by remember { mutableStateOf(false) }
+    var showNewFolderDialog by remember { mutableStateOf(false) }
+    var folderToRename by remember { mutableStateOf<FolderConfig?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val hiddenSet = remember(config.hiddenPackages) { config.hiddenPackages.toSet() }
+    val favoriteApps = remember(config.favorites, apps, hiddenSet) {
+        config.favorites
+            .filter { it !in hiddenSet }
+            .mapNotNull { apps[it] }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OledBlack)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .pointerInput(Unit) {
+                var totalDrag = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { totalDrag = 0f },
+                    onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                    onDragEnd = {
+                        if (totalDrag < -110f && !isSearchOpen) {
+                            searchQuery = ""
+                            onSearchOpenChange(true)
+                        }
+                    }
+                )
+            }
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            item {
+                Spacer(modifier = Modifier.height(34.dp))
+                Text(
+                    text = timeText,
+                    color = TextPrimary,
+                    fontSize = 54.sp,
+                    fontWeight = FontWeight.ExtraLight,
+                    letterSpacing = (-1.5).sp
+                )
+                Text(
+                    text = dateText,
+                    color = TextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 28.dp)
+                )
+            }
+
+            items(favoriteApps, key = { "fav_${it.packageName}" }) { app ->
+                AppRow(
+                    app = app,
+                    showIcon = config.showMonochromeIcons,
+                    fontSize = 20.sp,
+                    onClick = { onLaunchApp(app.packageName) },
+                    onLongClick = { selectedApp = app }
+                )
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = BorderHairline, thickness = 0.75.dp)
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "CARPETAS",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.6.sp,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
+            items(config.folders, key = { it.id }) { folder ->
+                val folderApps = remember(folder.packages, apps, hiddenSet) {
+                    folder.packages
+                        .filter { it !in hiddenSet }
+                        .mapNotNull { apps[it] }
+                        .sortedBy { it.label.lowercase() }
+                }
+                val isExpanded = expandedFolderId == folder.id
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .combinedClickable(
+                                onClick = {
+                                    expandedFolderId = if (isExpanded) null else folder.id
+                                },
+                                onLongClick = { folderToRename = folder }
+                            )
+                            .padding(vertical = 11.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = folder.name,
+                            color = if (isExpanded) TextPrimary else TextPrimary.copy(alpha = 0.88f),
+                            fontSize = 16.sp,
+                            fontWeight = if (isExpanded) FontWeight.Medium else FontWeight.Normal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${folderApps.size}",
+                            color = TextMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+                        exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, bottom = 10.dp)
+                        ) {
+                            folderApps.forEach { app ->
+                                AppRow(
+                                    app = app,
+                                    showIcon = config.showMonochromeIcons,
+                                    fontSize = 16.sp,
+                                    onClick = { onLaunchApp(app.packageName) },
+                                    onLongClick = { selectedApp = app }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(92.dp)) }
+        }
+
+        // Bottom subtle bar
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(OledBlack.copy(alpha = 0.92f))
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(SurfaceElevated)
+                    .border(0.75.dp, BorderHairline, RoundedCornerShape(24.dp))
+                    .clickable {
+                        searchQuery = ""
+                        onSearchOpenChange(true)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Buscar",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Buscar app (o desliza arriba)",
+                    color = TextSecondary,
+                    fontSize = 14.sp
+                )
+            }
+
+            IconButton(
+                onClick = { isSettingsOpen = true },
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(SurfaceElevated)
+                    .border(0.75.dp, BorderHairline, RoundedCornerShape(22.dp))
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Ajustes",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        // Instant Search Overlay
+        AnimatedVisibility(
+            visible = isSearchOpen,
+            enter = fadeIn(tween(130)),
+            exit = fadeOut(tween(110))
+        ) {
+            SearchOverlay(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                apps = apps.values.sortedBy { it.label.lowercase() },
+                hiddenSet = hiddenSet,
+                showIcons = config.showMonochromeIcons,
+                onLaunchApp = { pkg -> onLaunchApp(pkg) },
+                onLongClickApp = { app -> selectedApp = app },
+                onClose = { onSearchOpenChange(false) }
+            )
+        }
+    }
+
+    // App Actions Bottom Sheet
+    selectedApp?.let { app ->
+        val isFav = config.favorites.contains(app.packageName)
+        val isHidden = hiddenSet.contains(app.packageName)
+        ModalBottomSheet(
+            onDismissRequest = { selectedApp = null },
+            containerColor = SurfaceElevated
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                ) {
+                    if (config.showMonochromeIcons) {
+                        MonochromeAppIcon(app.icon, app.label, size = 28.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                    Column {
+                        Text(app.label, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                        Text(app.packageName, color = TextMuted, fontSize = 12.sp)
+                    }
+                }
+                HorizontalDivider(color = BorderHairline)
+                SheetAction(if (isFav) "Quitar de favoritos" else "Fijar en favoritos") {
+                    onToggleFavorite(app.packageName)
+                    selectedApp = null
+                }
+                SheetAction("Mover a carpeta...") {
+                    showMoveFolderDialogFor = app
+                    selectedApp = null
+                }
+                SheetAction(if (isHidden) "Mostrar app (quitar de ocultas)" else "Ocultar app") {
+                    onToggleHidden(app.packageName)
+                    selectedApp = null
+                }
+                SheetAction("Info de la aplicación") {
+                    onOpenAppInfo(app.packageName)
+                    selectedApp = null
+                }
+            }
+        }
+    }
+
+    // Move to Folder Dialog
+    showMoveFolderDialogFor?.let { app ->
+        AlertDialog(
+            onDismissRequest = { showMoveFolderDialogFor = null },
+            containerColor = SurfaceElevated,
+            title = { Text("Mover ${app.label}", color = TextPrimary, fontSize = 17.sp) },
+            text = {
+                Column {
+                    config.folders.forEach { folder ->
+                        Text(
+                            text = folder.name,
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onMoveAppToFolder(app.packageName, folder.id)
+                                    showMoveFolderDialogFor = null
+                                }
+                                .padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMoveFolderDialogFor = null }) {
+                    Text("Cancelar", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    // Settings Sheet
+    if (isSettingsOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { isSettingsOpen = false },
+            containerColor = SurfaceElevated
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 28.dp)
+            ) {
+                item {
+                    Text(
+                        "Ajustes del launcher",
+                        color = TextPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(bottom = 16.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Íconos monocromáticos", color = TextPrimary, fontSize = 16.sp)
+                            Text(
+                                if (config.showMonochromeIcons) "Estilo Niagara (texto + ícono)" else "Solo texto (estilo Olauncher)",
+                                color = TextSecondary,
+                                fontSize = 13.sp
+                            )
+                        }
+                        Switch(
+                            checked = config.showMonochromeIcons,
+                            onCheckedChange = onToggleMonochromeIcons
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = BorderHairline)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 14.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "CARPETAS",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.4.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { showNewFolderDialog = true }) {
+                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Nueva")
+                        }
+                    }
+                }
+
+                items(config.folders, key = { "cfg_${it.id}" }) { folder ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = folder.name,
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { folderToRename = folder }
+                        )
+                        IconButton(onClick = { onMoveFolder(folder.id, -1) }) {
+                            Icon(Icons.Rounded.ArrowUpward, "Subir", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onMoveFolder(folder.id, 1) }) {
+                            Icon(Icons.Rounded.ArrowDownward, "Bajar", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                        }
+                        if (folder.id != DefaultConfig.FALLBACK_FOLDER_ID) {
+                            IconButton(onClick = { onDeleteFolder(folder.id) }) {
+                                Icon(Icons.Rounded.DeleteOutline, "Eliminar", tint = TextMuted, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+
+                if (config.hiddenPackages.isNotEmpty()) {
+                    item {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = BorderHairline)
+                        Text(
+                            "APPS OCULTAS (${config.hiddenPackages.size})",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.4.sp,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
+                        )
+                    }
+                    items(config.hiddenPackages, key = { "hid_$it" }) { pkg ->
+                        val label = apps[pkg]?.label ?: pkg
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(label, color = TextSecondary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { onToggleHidden(pkg) }) {
+                                Text("Mostrar", color = TextPrimary)
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = BorderHairline)
+                    TextButton(
+                        onClick = {
+                            onResetConfig()
+                            isSettingsOpen = false
+                        },
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) {
+                        Text("Restaurar organización inicial", color = TextSecondary)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNewFolderDialog) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showNewFolderDialog = false },
+            containerColor = SurfaceElevated,
+            title = { Text("Nueva carpeta", color = TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = { Text("Nombre de la carpeta") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onCreateFolder(name)
+                    showNewFolderDialog = false
+                }) { Text("Crear", color = TextPrimary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewFolderDialog = false }) { Text("Cancelar", color = TextSecondary) }
+            }
+        )
+    }
+
+    folderToRename?.let { folder ->
+        var name by remember(folder.id) { mutableStateOf(folder.name) }
+        AlertDialog(
+            onDismissRequest = { folderToRename = null },
+            containerColor = SurfaceElevated,
+            title = { Text("Renombrar carpeta", color = TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRenameFolder(folder.id, name)
+                    folderToRename = null
+                }) { Text("Guardar", color = TextPrimary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { folderToRename = null }) { Text("Cancelar", color = TextSecondary) }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppRow(
+    app: AppEntry,
+    showIcon: Boolean,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    badge: String? = null,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showIcon) {
+            MonochromeAppIcon(drawable = app.icon, contentDescription = app.label, size = 22.dp)
+            Spacer(modifier = Modifier.width(14.dp))
+        }
+        Text(
+            text = app.label,
+            color = TextPrimary,
+            fontSize = fontSize,
+            fontWeight = FontWeight.Normal,
+            modifier = Modifier.weight(1f)
+        )
+        if (badge != null) {
+            Text(
+                text = badge,
+                color = TextMuted,
+                fontSize = 11.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetAction(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = TextPrimary,
+        fontSize = 16.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 14.dp)
+    )
+}
+
+@Composable
+private fun SearchOverlay(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    apps: List<AppEntry>,
+    hiddenSet: Set<String>,
+    showIcons: Boolean,
+    onLaunchApp: (String) -> Unit,
+    onLongClickApp: (AppEntry) -> Unit,
+    onClose: () -> Unit
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    val filtered = remember(query, apps) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) apps
+        else apps.filter {
+            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OledBlack)
+            .imePadding()
+            .padding(horizontal = 24.dp, vertical = 16.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceHighlight)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.Search, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(10.dp))
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(color = TextPrimary, fontSize = 17.sp),
+                cursorBrush = SolidColor(TextPrimary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(
+                    onGo = { filtered.firstOrNull()?.let { onLaunchApp(it.packageName) } }
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester),
+                decorationBox = { inner ->
+                    if (query.isEmpty()) Text("Escribe para abrir...", color = TextMuted, fontSize = 17.sp)
+                    inner()
+                }
+            )
+            IconButton(onClick = onClose, modifier = Modifier.size(24.dp)) {
+                Icon(Icons.Rounded.Close, "Cerrar", tint = TextSecondary, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(filtered, key = { "srch_${it.packageName}" }) { app ->
+                AppRow(
+                    app = app,
+                    showIcon = showIcons,
+                    fontSize = 17.sp,
+                    badge = if (app.packageName in hiddenSet) "Oculta" else null,
+                    onClick = { onLaunchApp(app.packageName) },
+                    onLongClick = { onLongClickApp(app) }
+                )
+            }
+        }
+    }
+}

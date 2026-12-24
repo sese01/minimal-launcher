@@ -1,0 +1,22 @@
+package com.seba.minimallauncher.model
+
+import android.graphics.drawable.Drawable
+
+data class AppEntry(
+    val packageName: String,
+    val label: String,
+    val icon: Drawable? = null
+)
+
+data class FolderConfig(
+    val id: String,
+    val name: String,
+    val packages: List<String>
+)
+
+data class LauncherConfig(
+    val showMonochromeIcons: Boolean = true,
+    val favorites: List<String> = emptyList(),
+    val hiddenPackages: List<String> = emptyList(),
+    val folders: List<FolderConfig> = emptyList()
+)
