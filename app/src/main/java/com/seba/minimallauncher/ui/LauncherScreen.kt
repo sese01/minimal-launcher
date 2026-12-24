@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -137,6 +138,30 @@ fun LauncherScreen(
         config.favorites
             .filter { it !in hiddenSet }
             .mapNotNull { apps[it] }
+    }
+    val mostUsedApps = remember(config.launchCounts, config.favorites, apps, hiddenSet) {
+        val ranked = config.launchCounts.entries
+            .filter { it.value > 0 && it.key !in hiddenSet && apps.containsKey(it.key) }
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { apps[it.key]?.label?.lowercase() })
+            .mapNotNull { apps[it.key] }
+            .toMutableList()
+        val seen = ranked.map { it.packageName }.toMutableSet()
+        val fallbacks = config.favorites + listOf(
+            "com.instagram.android",
+            "com.google.android.youtube",
+            "com.spotify.music",
+            "com.nequi.MobileApp"
+        )
+        for (pkg in fallbacks) {
+            if (ranked.size >= 8) break
+            if (pkg !in hiddenSet && pkg !in seen) {
+                apps[pkg]?.let {
+                    ranked.add(it)
+                    seen.add(pkg)
+                }
+            }
+        }
+        ranked.take(8)
     }
     val folderRows = remember(config.folders) { config.folders.chunked(2) }
     val activeFolder = remember(openFolderId, config.folders) {
@@ -245,60 +270,74 @@ fun LauncherScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(92.dp)) }
+            item { Spacer(modifier = Modifier.height(156.dp)) }
         }
 
-        // Bottom subtle bar
-        Row(
+        // Bottom dock: Most Used Apps (max 8) + Search & Settings
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(OledBlack.copy(alpha = 0.92f))
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .background(OledBlack.copy(alpha = 0.94f))
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(SurfaceElevated)
-                    .border(0.75.dp, BorderHairline, RoundedCornerShape(24.dp))
-                    .clickable {
-                        searchQuery = ""
-                        onSearchOpenChange(true)
-                    }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Buscar",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Buscar app (o desliza arriba)",
-                    color = TextSecondary,
-                    fontSize = 14.sp
+            if (mostUsedApps.isNotEmpty()) {
+                MostUsedDockBar(
+                    apps = mostUsedApps,
+                    showIcons = config.showMonochromeIcons,
+                    onLaunchApp = onLaunchApp,
+                    onLongClickApp = { app -> selectedApp = app }
                 )
             }
 
-            IconButton(
-                onClick = { isSettingsOpen = true },
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(SurfaceElevated)
-                    .border(0.75.dp, BorderHairline, RoundedCornerShape(22.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Ajustes",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(SurfaceElevated)
+                        .border(0.75.dp, BorderHairline, RoundedCornerShape(24.dp))
+                        .clickable {
+                            searchQuery = ""
+                            onSearchOpenChange(true)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Buscar",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Buscar app (o desliza arriba)",
+                        color = TextSecondary,
+                        fontSize = 14.sp
+                    )
+                }
+
+                IconButton(
+                    onClick = { isSettingsOpen = true },
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(SurfaceElevated)
+                        .border(0.75.dp, BorderHairline, RoundedCornerShape(22.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Ajustes",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 
@@ -943,6 +982,83 @@ private fun DrawerAppTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MostUsedDockBar(
+    apps: List<AppEntry>,
+    showIcons: Boolean,
+    onLaunchApp: (String) -> Unit,
+    onLongClickApp: (AppEntry) -> Unit
+) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(SurfaceElevated)
+            .border(0.75.dp, BorderHairline, RoundedCornerShape(22.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items(apps, key = { "dock_${it.packageName}" }) { app ->
+            val interactionSource = remember { MutableInteractionSource() }
+            val isPressed by interactionSource.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (isPressed) 0.90f else 1f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 640f),
+                label = "dock_item_scale"
+            )
+            if (showIcons) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(SurfaceHighlight)
+                        .combinedClickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onLaunchApp(app.packageName) },
+                            onLongClick = { onLongClickApp(app) }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MonochromeAppIcon(drawable = app.icon, contentDescription = app.label, size = 22.dp)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SurfaceHighlight)
+                        .combinedClickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onLaunchApp(app.packageName) },
+                            onLongClick = { onLongClickApp(app) }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = app.label,
+                        color = TextPrimary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }

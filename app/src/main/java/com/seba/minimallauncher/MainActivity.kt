@@ -87,6 +87,9 @@ class MainActivity : ComponentActivity() {
                     onSearchOpenChange = { isSearchOpen = it },
                     onLaunchApp = { pkg ->
                         isSearchOpen = false
+                        val updatedCounts = config.launchCounts.toMutableMap()
+                        updatedCounts[pkg] = (updatedCounts[pkg] ?: 0) + 1
+                        updateConfig(config.copy(launchCounts = updatedCounts))
                         appRepo.launchApp(pkg)
                     },
                     onOpenAppInfo = { pkg -> appRepo.openAppInfo(pkg) },

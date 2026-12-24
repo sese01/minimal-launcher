@@ -34,8 +34,18 @@ class ConfigRepository(context: Context) {
                     )
                 }
             }
+            val countsObj = json.optJSONObject("launchCounts")
+            val launchCounts = buildMap {
+                if (countsObj != null) {
+                    val keys = countsObj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        put(key, countsObj.optInt(key, 0))
+                    }
+                }
+            }
             if (folders.isEmpty()) DefaultConfig.create()
-            else LauncherConfig(showIcons, favorites, hidden, folders)
+            else LauncherConfig(showIcons, favorites, hidden, folders, launchCounts)
         }.getOrElse {
             DefaultConfig.create()
         }
@@ -53,6 +63,11 @@ class ConfigRepository(context: Context) {
                         put("name", folder.name)
                         put("packages", JSONArray(folder.packages))
                     })
+                }
+            })
+            put("launchCounts", JSONObject().apply {
+                config.launchCounts.forEach { (pkg, count) ->
+                    if (count > 0) put(pkg, count)
                 }
             })
         }
