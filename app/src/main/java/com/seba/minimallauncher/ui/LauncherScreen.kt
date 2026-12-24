@@ -1,17 +1,25 @@
 package com.seba.minimallauncher.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -28,18 +37,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -64,10 +73,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seba.minimallauncher.data.DefaultConfig
@@ -104,7 +117,7 @@ fun LauncherScreen(
     onDeleteFolder: (String) -> Unit,
     onResetConfig: () -> Unit
 ) {
-    var expandedFolderId by remember { mutableStateOf<String?>(null) }
+    var openFolderId by remember { mutableStateOf<String?>(null) }
     var selectedApp by remember { mutableStateOf<AppEntry?>(null) }
     var showMoveFolderDialogFor by remember { mutableStateOf<AppEntry?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
@@ -112,11 +125,22 @@ fun LauncherScreen(
     var folderToRename by remember { mutableStateOf<FolderConfig?>(null) }
     var searchQuery by remember { mutableStateOf("") }
 
+    BackHandler(enabled = isSearchOpen || openFolderId != null) {
+        when {
+            isSearchOpen -> onSearchOpenChange(false)
+            openFolderId != null -> openFolderId = null
+        }
+    }
+
     val hiddenSet = remember(config.hiddenPackages) { config.hiddenPackages.toSet() }
     val favoriteApps = remember(config.favorites, apps, hiddenSet) {
         config.favorites
             .filter { it !in hiddenSet }
             .mapNotNull { apps[it] }
+    }
+    val folderRows = remember(config.folders) { config.folders.chunked(2) }
+    val activeFolder = remember(openFolderId, config.folders) {
+        config.folders.firstOrNull { it.id == openFolderId }
     }
 
     Box(
@@ -125,13 +149,13 @@ fun LauncherScreen(
             .background(OledBlack)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .pointerInput(Unit) {
+            .pointerInput(openFolderId, isSearchOpen) {
                 var totalDrag = 0f
                 detectVerticalDragGestures(
                     onDragStart = { totalDrag = 0f },
                     onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
                     onDragEnd = {
-                        if (totalDrag < -110f && !isSearchOpen) {
+                        if (totalDrag < -110f && !isSearchOpen && openFolderId == null) {
                             searchQuery = ""
                             onSearchOpenChange(true)
                         }
@@ -142,7 +166,7 @@ fun LauncherScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             item {
@@ -152,14 +176,15 @@ fun LauncherScreen(
                     color = TextPrimary,
                     fontSize = 54.sp,
                     fontWeight = FontWeight.ExtraLight,
-                    letterSpacing = (-1.5).sp
+                    letterSpacing = (-1.5).sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
                 Text(
                     text = dateText,
                     color = TextSecondary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Normal,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 28.dp)
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 26.dp)
                 )
             }
 
@@ -174,83 +199,48 @@ fun LauncherScreen(
             }
 
             item {
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = BorderHairline, thickness = 0.75.dp)
+                Spacer(modifier = Modifier.height(18.dp))
+                HorizontalDivider(
+                    color = BorderHairline,
+                    thickness = 0.75.dp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "CARPETAS",
+                    text = "CAJONES",
                     color = TextMuted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 1.6.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
                 )
             }
 
-            items(config.folders, key = { it.id }) { folder ->
-                val folderApps = remember(folder.packages, apps, hiddenSet) {
-                    folder.packages
-                        .filter { it !in hiddenSet }
-                        .mapNotNull { apps[it] }
-                        .sortedBy { it.label.lowercase() }
-                }
-                val isExpanded = expandedFolderId == folder.id
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .combinedClickable(
-                                onClick = {
-                                    expandedFolderId = if (isExpanded) null else folder.id
-                                },
-                                onLongClick = { folderToRename = folder }
-                            )
-                            .padding(vertical = 11.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = folder.name,
-                            color = if (isExpanded) TextPrimary else TextPrimary.copy(alpha = 0.88f),
-                            fontSize = 16.sp,
-                            fontWeight = if (isExpanded) FontWeight.Medium else FontWeight.Normal,
+            items(folderRows, key = { row -> "row_${row.joinToString("_") { it.id }}" }) { row ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    row.forEach { folder ->
+                        val folderApps = remember(folder.packages, apps, hiddenSet) {
+                            folder.packages
+                                .filter { it !in hiddenSet }
+                                .mapNotNull { apps[it] }
+                                .sortedBy { it.label.lowercase() }
+                        }
+                        FolderDrawerCard(
+                            folder = folder,
+                            apps = folderApps,
+                            showIcons = config.showMonochromeIcons,
+                            onClick = { openFolderId = folder.id },
+                            onLongClick = { folderToRename = folder },
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "${folderApps.size}",
-                            color = TextMuted,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                        Icon(
-                            imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = null,
-                            tint = TextMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
-
-                    AnimatedVisibility(
-                        visible = isExpanded,
-                        enter = expandVertically(tween(180)) + fadeIn(tween(160)),
-                        exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, bottom = 10.dp)
-                        ) {
-                            folderApps.forEach { app ->
-                                AppRow(
-                                    app = app,
-                                    showIcon = config.showMonochromeIcons,
-                                    fontSize = 16.sp,
-                                    onClick = { onLaunchApp(app.packageName) },
-                                    onLongClick = { selectedApp = app }
-                                )
-                            }
-                        }
+                    if (row.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -312,11 +302,56 @@ fun LauncherScreen(
             }
         }
 
-        // Instant Search Overlay
+        // Folder Drawer Overlay (120Hz spring open/close)
+        AnimatedVisibility(
+            visible = activeFolder != null,
+            enter = fadeIn(tween(180)) + scaleIn(
+                animationSpec = spring(
+                    dampingRatio = 0.82f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                initialScale = 0.90f
+            ),
+            exit = fadeOut(tween(140)) + scaleOut(
+                animationSpec = tween(140),
+                targetScale = 0.94f
+            )
+        ) {
+            activeFolder?.let { folder ->
+                val folderApps = remember(folder.packages, apps, hiddenSet) {
+                    folder.packages
+                        .filter { it !in hiddenSet }
+                        .mapNotNull { apps[it] }
+                        .sortedBy { it.label.lowercase() }
+                }
+                FolderDrawerOverlay(
+                    folder = folder,
+                    apps = folderApps,
+                    showIcons = config.showMonochromeIcons,
+                    onLaunchApp = { pkg ->
+                        openFolderId = null
+                        onLaunchApp(pkg)
+                    },
+                    onLongClickApp = { app -> selectedApp = app },
+                    onDismiss = { openFolderId = null }
+                )
+            }
+        }
+
+        // Instant Search Overlay (smooth vertical slide + fade)
         AnimatedVisibility(
             visible = isSearchOpen,
-            enter = fadeIn(tween(130)),
-            exit = fadeOut(tween(110))
+            enter = slideInVertically(
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = 480f
+                ),
+                initialOffsetY = { it / 5 }
+            ) + fadeIn(tween(160)),
+            exit = slideOutVertically(
+                animationSpec = tween(140),
+                targetOffsetY = { it / 6 }
+            ) + fadeOut(tween(120))
         ) {
             SearchOverlay(
                 query = searchQuery,
@@ -459,7 +494,7 @@ fun LauncherScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "CARPETAS",
+                            "CAJONES",
                             color = TextMuted,
                             fontSize = 11.sp,
                             letterSpacing = 1.4.sp,
@@ -468,7 +503,7 @@ fun LauncherScreen(
                         TextButton(onClick = { showNewFolderDialog = true }) {
                             Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Nueva")
+                            Text("Nuevo")
                         }
                     }
                 }
@@ -552,12 +587,12 @@ fun LauncherScreen(
         AlertDialog(
             onDismissRequest = { showNewFolderDialog = false },
             containerColor = SurfaceElevated,
-            title = { Text("Nueva carpeta", color = TextPrimary) },
+            title = { Text("Nuevo cajón", color = TextPrimary) },
             text = {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    placeholder = { Text("Nombre de la carpeta") },
+                    placeholder = { Text("Nombre del cajón") },
                     singleLine = true
                 )
             },
@@ -578,7 +613,7 @@ fun LauncherScreen(
         AlertDialog(
             onDismissRequest = { folderToRename = null },
             containerColor = SurfaceElevated,
-            title = { Text("Renombrar carpeta", color = TextPrimary) },
+            title = { Text("Renombrar cajón", color = TextPrimary) },
             text = {
                 OutlinedTextField(
                     value = name,
@@ -601,19 +636,349 @@ fun LauncherScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun FolderDrawerCard(
+    folder: FolderConfig,
+    apps: List<AppEntry>,
+    showIcons: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.955f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 600f),
+        label = "drawer_card_scale"
+    )
+    val preview = remember(apps) { apps.take(4) }
+
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .background(SurfaceElevated)
+            .border(0.75.dp, BorderHairline, RoundedCornerShape(18.dp))
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(14.dp)
+            .heightIn(min = if (showIcons) 108.dp else 72.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        if (showIcons) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        MiniPreviewIcon(preview.getOrNull(0))
+                        MiniPreviewIcon(preview.getOrNull(1))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        MiniPreviewIcon(preview.getOrNull(2))
+                        MiniPreviewIcon(preview.getOrNull(3))
+                    }
+                }
+                Text(
+                    text = "${apps.size}",
+                    color = TextMuted,
+                    fontSize = 12.sp
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        } else {
+            Text(
+                text = "${apps.size} apps",
+                color = TextMuted,
+                fontSize = 11.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+
+        Text(
+            text = folder.name,
+            color = TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = 18.sp
+        )
+    }
+}
+
+@Composable
+private fun MiniPreviewIcon(app: AppEntry?) {
+    Box(
+        modifier = Modifier
+            .size(20.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(SurfaceHighlight),
+        contentAlignment = Alignment.Center
+    ) {
+        if (app != null) {
+            MonochromeAppIcon(drawable = app.icon, contentDescription = app.label, size = 14.dp)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FolderDrawerOverlay(
+    folder: FolderConfig,
+    apps: List<AppEntry>,
+    showIcons: Boolean,
+    onLaunchApp: (String) -> Unit,
+    onLongClickApp: (AppEntry) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val columns = if (showIcons) 3 else 2
+    val rows = remember(apps, columns) { apps.chunked(columns) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OledBlack.copy(alpha = 0.86f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .pointerInput(Unit) {
+                var totalDrag = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { totalDrag = 0f },
+                    onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                    onDragEnd = {
+                        if (totalDrag > 120f) onDismiss()
+                    }
+                )
+            }
+            .padding(horizontal = 18.dp, vertical = 32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 580.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(SurfaceElevated)
+                .border(0.75.dp, BorderHairline, RoundedCornerShape(26.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 18.dp, vertical = 18.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = folder.name,
+                        color = TextPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "${apps.size} aplicaciones",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(17.dp))
+                        .background(SurfaceHighlight)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Cerrar cajón",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = BorderHairline, thickness = 0.75.dp)
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (apps.isEmpty()) {
+                Text(
+                    text = "Este cajón está vacío.",
+                    color = TextMuted,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp),
+                    textAlign = TextAlign.Center
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rows.forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            row.forEach { app ->
+                                DrawerAppTile(
+                                    app = app,
+                                    showIcon = showIcons,
+                                    onClick = { onLaunchApp(app.packageName) },
+                                    onLongClick = { onLongClickApp(app) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(columns - row.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DrawerAppTile(
+    app: AppEntry,
+    showIcon: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 620f),
+        label = "drawer_app_scale"
+    )
+
+    if (showIcon) {
+        Column(
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(RoundedCornerShape(16.dp))
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceHighlight)
+                    .border(0.6.dp, BorderHairline, RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                MonochromeAppIcon(drawable = app.icon, contentDescription = app.label, size = 30.dp)
+            }
+            Spacer(modifier = Modifier.height(7.dp))
+            Text(
+                text = app.label,
+                color = TextPrimary,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 14.sp
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(RoundedCornerShape(14.dp))
+                .background(SurfaceHighlight)
+                .border(0.6.dp, BorderHairline, RoundedCornerShape(14.dp))
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = app.label,
+                color = TextPrimary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun AppRow(
     app: AppEntry,
     showIcon: Boolean,
-    fontSize: androidx.compose.ui.unit.TextUnit,
+    fontSize: TextUnit,
     badge: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 620f),
+        label = "app_row_scale"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(vertical = 10.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
