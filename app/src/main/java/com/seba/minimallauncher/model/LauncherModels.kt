@@ -21,5 +21,8 @@ data class LauncherConfig(
     val folders: List<FolderConfig> = emptyList(),
     val launchCounts: Map<String, Int> = emptyMap(),
     val hasCustomWallpaper: Boolean = false,
-    val wallpaperDarkness: Float = 0.78f
+    val wallpaperDarkness: Float = 0.78f,
+    val autoLaunchSingleMatch: Boolean = true,
+    val dockMaxItems: Int = 8,
+    val folderColumns: Int = 2
 )

@@ -51,8 +51,14 @@ class ConfigRepository(private val context: Context) {
             }
             val hasWallpaper = json.optBoolean("hasCustomWallpaper", false)
             val darkness = json.optDouble("wallpaperDarkness", 0.78).toFloat().coerceIn(0.55f, 0.94f)
+            val autoLaunch = json.optBoolean("autoLaunchSingleMatch", true)
+            val dockMax = json.optInt("dockMaxItems", 8).coerceIn(5, 8)
+            val folderCols = json.optInt("folderColumns", 2).coerceIn(2, 3)
             if (folders.isEmpty()) DefaultConfig.create()
-            else LauncherConfig(showIcons, favorites, hidden, folders, launchCounts, hasWallpaper, darkness)
+            else LauncherConfig(
+                showIcons, favorites, hidden, folders, launchCounts,
+                hasWallpaper, darkness, autoLaunch, dockMax, folderCols
+            )
         }.getOrElse {
             DefaultConfig.create()
         }
@@ -79,6 +85,9 @@ class ConfigRepository(private val context: Context) {
             })
             put("hasCustomWallpaper", config.hasCustomWallpaper)
             put("wallpaperDarkness", config.wallpaperDarkness.toDouble())
+            put("autoLaunchSingleMatch", config.autoLaunchSingleMatch)
+            put("dockMaxItems", config.dockMaxItems)
+            put("folderColumns", config.folderColumns)
         }
         configFile.writeText(json.toString(2))
     }

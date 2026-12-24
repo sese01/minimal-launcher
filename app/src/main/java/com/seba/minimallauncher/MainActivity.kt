@@ -5,7 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.net.Uri
+import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.AlarmClock
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +44,25 @@ class MainActivity : ComponentActivity() {
     private var dateText by mutableStateOf("")
     private var isSearchOpen by mutableStateOf(false)
     private var wallpaperBitmap by mutableStateOf<Bitmap?>(null)
+    private var batteryPct by mutableStateOf(100)
+    private var displayHz by mutableStateOf(90)
+    private lateinit var displayManager: DisplayManager
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) updateDisplayHz()
+        }
+    }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level >= 0 && scale > 0) batteryPct = (level * 100) / scale
+        }
+    }
 
     private val pickWallpaperLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -72,12 +98,24 @@ class MainActivity : ComponentActivity() {
 
         appRepo = AppRepository(this)
         configRepo = ConfigRepository(this)
+        displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         config = configRepo.load()
         if (config.hasCustomWallpaper) {
             wallpaperBitmap = configRepo.loadWallpaper()
         }
         updateClock()
+        updateDisplayHz()
         reloadAppsAndSyncConfig()
+
+        displayManager.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        val batIntent = ContextCompat.registerReceiver(
+            this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        batIntent?.let {
+            val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level >= 0 && scale > 0) batteryPct = (level * 100) / scale
+        }
 
         val pkgFilter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
@@ -189,6 +227,20 @@ class MainActivity : ComponentActivity() {
                     },
                     onWallpaperDarknessChange = { value ->
                         updateConfig(config.copy(wallpaperDarkness = value.coerceIn(0.55f, 0.94f)))
+                    },
+                    batteryPct = batteryPct,
+                    displayHz = displayHz,
+                    onOpenClock = { openClock() },
+                    onOpenCalendar = { openCalendar() },
+                    onExpandNotifications = { expandNotificationsPanel() },
+                    onToggleAutoLaunch = { enabled ->
+                        updateConfig(config.copy(autoLaunchSingleMatch = enabled))
+                    },
+                    onDockMaxItemsChange = { max ->
+                        updateConfig(config.copy(dockMaxItems = max.coerceIn(5, 8)))
+                    },
+                    onFolderColumnsChange = { cols ->
+                        updateConfig(config.copy(folderColumns = cols.coerceIn(2, 3)))
                     }
                 )
             }
@@ -208,7 +260,36 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(packageReceiver) }
         runCatching { unregisterReceiver(timeReceiver) }
+        runCatching { unregisterReceiver(batteryReceiver) }
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
         super.onDestroy()
+    }
+
+    private fun updateDisplayHz() {
+        val d = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        displayHz = kotlin.math.round(d.refreshRate).toInt()
+    }
+
+    private fun openClock() {
+        val launch = packageManager.getLaunchIntentForPackage("com.android.deskclock")
+            ?: Intent(AlarmClock.ACTION_SHOW_ALARMS)
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(launch) }
+    }
+
+    private fun openCalendar() {
+        val launch = packageManager.getLaunchIntentForPackage("com.google.android.calendar")
+            ?: Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/"))
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(launch) }
+    }
+
+    private fun expandNotificationsPanel() {
+        runCatching {
+            val statusBarService = getSystemService("statusbar")
+            val clazz = Class.forName("android.app.StatusBarManager")
+            clazz.getMethod("expandNotificationsPanel").invoke(statusBarService)
+        }
     }
 
     private fun updateClock() {

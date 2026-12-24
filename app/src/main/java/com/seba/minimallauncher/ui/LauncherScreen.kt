@@ -127,7 +127,15 @@ fun LauncherScreen(
     wallpaperBitmap: Bitmap?,
     onPickWallpaper: () -> Unit,
     onClearWallpaper: () -> Unit,
-    onWallpaperDarknessChange: (Float) -> Unit
+    onWallpaperDarknessChange: (Float) -> Unit,
+    batteryPct: Int,
+    displayHz: Int,
+    onOpenClock: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    onExpandNotifications: () -> Unit,
+    onToggleAutoLaunch: (Boolean) -> Unit,
+    onDockMaxItemsChange: (Int) -> Unit,
+    onFolderColumnsChange: (Int) -> Unit
 ) {
     var openFolderId by remember { mutableStateOf<String?>(null) }
     var selectedApp by remember { mutableStateOf<AppEntry?>(null) }
@@ -145,21 +153,30 @@ fun LauncherScreen(
     }
 
     val hiddenSet = remember(config.hiddenPackages) { config.hiddenPackages.toSet() }
-    val mostUsedApps = remember(config.launchCounts, config.favorites, apps, hiddenSet) {
-        val ranked = config.launchCounts.entries
-            .filter { it.value > 0 && it.key !in hiddenSet && apps.containsKey(it.key) }
+    val dockLimit = config.dockMaxItems.coerceIn(5, 8)
+    val mostUsedApps = remember(config.launchCounts, config.favorites, apps, hiddenSet, dockLimit) {
+        val pinned = config.favorites
+            .filter { it !in hiddenSet && apps.containsKey(it) }
+            .mapNotNull { apps[it] }
+        val ranked = pinned.toMutableList()
+        val seen = ranked.map { it.packageName }.toMutableSet()
+        val byUsage = config.launchCounts.entries
+            .filter { it.value > 0 && it.key !in hiddenSet && it.key !in seen && apps.containsKey(it.key) }
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { apps[it.key]?.label?.lowercase() })
             .mapNotNull { apps[it.key] }
-            .toMutableList()
-        val seen = ranked.map { it.packageName }.toMutableSet()
-        val fallbacks = config.favorites + listOf(
+        for (app in byUsage) {
+            if (ranked.size >= dockLimit) break
+            ranked.add(app)
+            seen.add(app.packageName)
+        }
+        val fallbacks = listOf(
             "com.instagram.android",
             "com.google.android.youtube",
             "com.spotify.music",
             "com.nequi.MobileApp"
         )
         for (pkg in fallbacks) {
-            if (ranked.size >= 8) break
+            if (ranked.size >= dockLimit) break
             if (pkg !in hiddenSet && pkg !in seen) {
                 apps[pkg]?.let {
                     ranked.add(it)
@@ -167,9 +184,10 @@ fun LauncherScreen(
                 }
             }
         }
-        ranked.take(8)
+        ranked.take(dockLimit)
     }
-    val folderRows = remember(config.folders) { config.folders.chunked(2) }
+    val folderCols = config.folderColumns.coerceIn(2, 3)
+    val folderRows = remember(config.folders, folderCols) { config.folders.chunked(folderCols) }
     val activeFolder = remember(openFolderId, config.folders) {
         config.folders.firstOrNull { it.id == openFolderId }
     }
@@ -186,9 +204,14 @@ fun LauncherScreen(
                     onDragStart = { totalDrag = 0f },
                     onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
                     onDragEnd = {
-                        if (totalDrag < -110f && !isSearchOpen && openFolderId == null) {
-                            searchQuery = ""
-                            onSearchOpenChange(true)
+                        when {
+                            totalDrag < -110f && !isSearchOpen && openFolderId == null -> {
+                                searchQuery = ""
+                                onSearchOpenChange(true)
+                            }
+                            totalDrag > 120f && !isSearchOpen && openFolderId == null -> {
+                                onExpandNotifications()
+                            }
                         }
                     }
                 )
@@ -225,14 +248,20 @@ fun LauncherScreen(
                     fontSize = 56.sp,
                     fontWeight = FontWeight.ExtraLight,
                     letterSpacing = (-1.5).sp,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onOpenClock() }
+                        .padding(horizontal = 4.dp)
                 )
                 Text(
-                    text = dateText,
+                    text = "$dateText  ·  ${batteryPct}%  ·  ${displayHz} Hz",
                     color = TextSecondary,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Normal,
-                    modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 24.dp)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onOpenCalendar() }
+                        .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 24.dp)
                 )
                 HorizontalDivider(
                     color = BorderHairline,
@@ -268,12 +297,13 @@ fun LauncherScreen(
                             folder = folder,
                             apps = folderApps,
                             showIcons = config.showMonochromeIcons,
+                            compact = folderCols == 3,
                             onClick = { openFolderId = folder.id },
                             onLongClick = { folderToRename = folder },
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    if (row.size == 1) {
+                    repeat(folderCols - row.size) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
@@ -409,7 +439,8 @@ fun LauncherScreen(
                 showIcons = config.showMonochromeIcons,
                 onLaunchApp = { pkg -> onLaunchApp(pkg) },
                 onLongClickApp = { app -> selectedApp = app },
-                onClose = { onSearchOpenChange(false) }
+                onClose = { onSearchOpenChange(false) },
+                autoLaunchSingleMatch = config.autoLaunchSingleMatch
             )
         }
     }
@@ -442,7 +473,7 @@ fun LauncherScreen(
                     }
                 }
                 HorizontalDivider(color = BorderHairline)
-                SheetAction(if (isFav) "Quitar de favoritos" else "Fijar en favoritos") {
+                SheetAction(if (isFav) "Quitar de barra inferior" else "Fijar en barra inferior") {
                     onToggleFavorite(app.packageName)
                     selectedApp = null
                 }
@@ -532,6 +563,66 @@ fun LauncherScreen(
                             checked = config.showMonochromeIcons,
                             onCheckedChange = onToggleMonochromeIcons
                         )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-abrir en búsqueda", color = TextPrimary, fontSize = 16.sp)
+                            Text("Abre la app al quedar 1 solo resultado", color = TextSecondary, fontSize = 13.sp)
+                        }
+                        Switch(
+                            checked = config.autoLaunchSingleMatch,
+                            onCheckedChange = onToggleAutoLaunch
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Apps en barra inferior", color = TextSecondary, fontSize = 13.sp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(5, 6, 8).forEach { count ->
+                            val selected = config.dockMaxItems == count
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) TextPrimary else SurfaceHighlight)
+                                    .clickable { onDockMaxItemsChange(count) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("$count apps", color = if (selected) OledBlack else TextPrimary, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                    Text("Columnas de cajones", color = TextSecondary, fontSize = 13.sp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(2, 3).forEach { cols ->
+                            val selected = config.folderColumns == cols
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) TextPrimary else SurfaceHighlight)
+                                    .clickable { onFolderColumnsChange(cols) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("$cols columnas", color = if (selected) OledBlack else TextPrimary, fontSize = 13.sp)
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(color = BorderHairline)
@@ -719,6 +810,7 @@ private fun FolderDrawerCard(
     folder: FolderConfig,
     apps: List<AppEntry>,
     showIcons: Boolean,
+    compact: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -738,17 +830,17 @@ private fun FolderDrawerCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(if (compact) 15.dp else 18.dp))
             .background(SurfaceElevated)
-            .border(0.75.dp, BorderHairline, RoundedCornerShape(18.dp))
+            .border(0.75.dp, BorderHairline, RoundedCornerShape(if (compact) 15.dp else 18.dp))
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(14.dp)
-            .heightIn(min = if (showIcons) 108.dp else 72.dp),
+            .padding(if (compact) 10.dp else 14.dp)
+            .heightIn(min = if (showIcons) (if (compact) 92.dp else 108.dp) else 68.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         if (showIcons) {
@@ -1181,7 +1273,8 @@ private fun SearchOverlay(
     showIcons: Boolean,
     onLaunchApp: (String) -> Unit,
     onLongClickApp: (AppEntry) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    autoLaunchSingleMatch: Boolean
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -1191,6 +1284,12 @@ private fun SearchOverlay(
         if (q.isEmpty()) apps
         else apps.filter {
             it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+    }
+
+    LaunchedEffect(query, filtered.size, autoLaunchSingleMatch) {
+        if (autoLaunchSingleMatch && query.trim().length >= 2 && filtered.size == 1) {
+            onLaunchApp(filtered.first().packageName)
         }
     }
 
