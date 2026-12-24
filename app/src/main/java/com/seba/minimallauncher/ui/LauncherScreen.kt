@@ -76,11 +76,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -89,6 +93,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.seba.minimallauncher.data.DefaultConfig
@@ -194,30 +199,60 @@ fun LauncherScreen(
         config.folders.firstOrNull { it.id == openFolderId }
     }
 
+    val homeSwipeConnection = remember(isSearchOpen, openFolderId) {
+        object : NestedScrollConnection {
+            var overScrollY = 0f
+            var fired = false
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && !isSearchOpen && openFolderId == null && !fired) {
+                    if (consumed.y != 0f) {
+                        overScrollY = 0f
+                    } else {
+                        overScrollY += available.y
+                        when {
+                            overScrollY > 90f -> {
+                                fired = true
+                                overScrollY = 0f
+                                onExpandNotifications()
+                            }
+                            overScrollY < -90f -> {
+                                fired = true
+                                overScrollY = 0f
+                                searchQuery = ""
+                                onSearchOpenChange(true)
+                            }
+                        }
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                overScrollY = 0f
+                fired = false
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                overScrollY = 0f
+                fired = false
+                return Velocity.Zero
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(OledBlack)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .pointerInput(openFolderId, isSearchOpen) {
-                var totalDrag = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { totalDrag = 0f },
-                    onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
-                    onDragEnd = {
-                        when {
-                            totalDrag < -110f && !isSearchOpen && openFolderId == null -> {
-                                searchQuery = ""
-                                onSearchOpenChange(true)
-                            }
-                            totalDrag > 120f && !isSearchOpen && openFolderId == null -> {
-                                onExpandNotifications()
-                            }
-                        }
-                    }
-                )
-            }
+            .nestedScroll(homeSwipeConnection)
     ) {
         if (wallpaperBitmap != null) {
             Image(
