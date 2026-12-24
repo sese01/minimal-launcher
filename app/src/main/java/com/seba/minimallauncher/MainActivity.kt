@@ -348,10 +348,12 @@ class MainActivity : ComponentActivity() {
 
     private fun updateClock() {
         val now = Date()
-        timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
-        dateText = SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "CO"))
+        val nextTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
+        val nextDate = SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "CO"))
             .format(now)
             .replaceFirstChar { it.uppercase() }
+        if (nextTime != timeText) timeText = nextTime
+        if (nextDate != dateText) dateText = nextDate
     }
 
     private fun reloadAppsAndSyncConfig() {

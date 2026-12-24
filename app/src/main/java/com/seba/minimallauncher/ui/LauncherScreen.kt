@@ -309,8 +309,9 @@ fun LauncherScreen(
             .nestedScroll(homeSwipeConnection)
     ) {
         if (wallpaperBitmap != null) {
+            val wallpaperImage = remember(wallpaperBitmap) { wallpaperBitmap.asImageBitmap() }
             Image(
-                bitmap = wallpaperBitmap.asImageBitmap(),
+                bitmap = wallpaperImage,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 colorFilter = remember {
